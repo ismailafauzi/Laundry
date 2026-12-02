@@ -98,18 +98,18 @@
       </div>
     </header>
 
-    <!-- STATISTIK QUICK CARDS -->
+    <!-- STATISTIK QUICK CARDS (MULAI AWAL BULAN & OTOMATIS RESET TIAP AWAL BULAN) -->
     <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
       <div class="bg-white p-3.5 sm:p-4 rounded-2xl shadow-sm border border-[#E8E2CE]">
-        <p class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Total Transaksi</p>
+        <p class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Transaksi <span id="lblBulanStat1" class="text-[#0B3C2D]"></span></p>
         <h3 id="statTotalRows" class="text-xl sm:text-2xl font-extrabold text-[#0B3C2D] mt-1">0</h3>
       </div>
       <div class="bg-white p-3.5 sm:p-4 rounded-2xl shadow-sm border border-[#E8E2CE]">
-        <p class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Total Berat (Kg)</p>
+        <p class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Berat (Kg) <span id="lblBulanStat2" class="text-[#D4AF37]"></span></p>
         <h3 id="statTotalBerat" class="text-xl sm:text-2xl font-extrabold text-[#D4AF37] mt-1">0.0 <span class="text-xs font-normal text-slate-500">kg</span></h3>
       </div>
       <div class="bg-white p-3.5 sm:p-4 rounded-2xl shadow-sm border border-[#E8E2CE]">
-        <p class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Total Pakaian</p>
+        <p class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Pakaian <span id="lblBulanStat3" class="text-emerald-700"></span></p>
         <h3 id="statTotalPakaian" class="text-xl sm:text-2xl font-extrabold text-emerald-700 mt-1">0 <span class="text-xs font-normal text-slate-500">pcs</span></h3>
       </div>
       <div class="bg-white p-3.5 sm:p-4 rounded-2xl shadow-sm border border-[#E8E2CE]">
@@ -433,8 +433,29 @@
     let localLogs = [];
     let allSantriData = [];
 
+    // Helper bulan berjalan (YYYY-MM) & label singkat (misal: DES 2026)
+    function getCurrentMonthInfo() {
+      const now = new Date();
+      const year = now.getFullYear();
+      const month = String(now.getMonth() + 1).padStart(2, '0');
+      const monthNames = ['JAN', 'FEB', 'MAR', 'APR', 'MEI', 'JUN', 'JUL', 'AGU', 'SEP', 'OKT', 'NOV', 'DES'];
+      return {
+        prefix: `${year}-${month}`,
+        label: `(${monthNames[now.getMonth()]} ${year})`
+      };
+    }
+
+    function setMonthStatLabels() {
+      const { label } = getCurrentMonthInfo();
+      ['lblBulanStat1', 'lblBulanStat2', 'lblBulanStat3'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.innerText = label;
+      });
+    }
+
     window.addEventListener('DOMContentLoaded', () => {
       document.getElementById('inputTanggal').valueAsDate = new Date();
+      setMonthStatLabels();
       renderItemInputs();
       renderEditItemInputs();
       initSupabase();
@@ -646,6 +667,7 @@
     }
 
     async function fetchDataFromSupabase() {
+      setMonthStatLabels();
       if (supabaseClient) {
         try {
           const { data, error } = await supabaseClient.from('laundry_logs').select('*').order('tanggal', { ascending: false });
@@ -656,7 +678,28 @@
       } else {
         localLogs = JSON.parse(localStorage.getItem('local_laundry_logs') || '[]');
       }
+      updateMonthlyStats();
       renderTable();
+    }
+
+    // HITUNG STATISTIK DARI AWAL BULAN BERJALAN (OTOMATIS RESET TIAP AWAL BULAN)
+    function updateMonthlyStats() {
+      const { prefix } = getCurrentMonthInfo();
+      const monthlyRows = localLogs.filter(row => String(row.tanggal || '').startsWith(prefix));
+
+      let totalBerat = 0;
+      let totalPakaian = 0;
+
+      monthlyRows.forEach(row => {
+        totalBerat += parseFloat(row.total_berat || 0);
+        itemFields.forEach(item => {
+          totalPakaian += parseInt(row[item.id] || 0);
+        });
+      });
+
+      document.getElementById('statTotalRows').innerText = monthlyRows.length;
+      document.getElementById('statTotalBerat').innerHTML = `${totalBerat.toFixed(1)} <span class="text-xs font-normal text-slate-500">kg</span>`;
+      document.getElementById('statTotalPakaian').innerHTML = `${totalPakaian} <span class="text-xs font-normal text-slate-500">pcs</span>`;
     }
 
     function applyMonthFilter() {
@@ -702,12 +745,7 @@
       const tbody = document.getElementById('laundryTableBody');
       const filtered = getFilteredData();
 
-      let grandTotalBerat = 0;
-      let grandTotalPakaian = 0;
-
       tbody.innerHTML = filtered.map((row, idx) => {
-        grandTotalBerat += parseFloat(row.total_berat || 0);
-
         const itemsSummary = [];
         let rowPakaianCount = 0;
         itemFields.forEach(item => {
@@ -717,8 +755,6 @@
             rowPakaianCount += qty;
           }
         });
-
-        grandTotalPakaian += rowPakaianCount;
 
         return `
           <tr class="hover:bg-[#FBF9F4] border-b border-[#E8E2CE]">
@@ -747,9 +783,6 @@
         `;
       }).join('');
 
-      document.getElementById('statTotalRows').innerText = filtered.length;
-      document.getElementById('statTotalBerat').innerHTML = `${grandTotalBerat.toFixed(1)} <span class="text-xs font-normal text-slate-500">kg</span>`;
-      document.getElementById('statTotalPakaian').innerHTML = `${grandTotalPakaian} <span class="text-xs font-normal text-slate-500">pcs</span>`;
       lucide.createIcons();
     }
 
